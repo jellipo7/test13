@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>비밀키 생성 프로그램</title>
+<style>
+  :root{
+    --bg:#10141c; --surface:#1a2130; --surface2:#232c3e; --border:#2c3648;
+    --text:#e8ecf3; --dim:#8b97ad; --accent:#37d0c4; --success:#3ddb8a; --fail:#ff6b6b;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --pad-bottom:max(10px, env(safe-area-inset-bottom));
+    --pad-height:190px;
+    --strip-bottom:calc(var(--pad-bottom) + var(--pad-height) + 10px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--sans);}
+  #scene{position:fixed;inset:0;touch-action:none;display:block;}
+  button{font-family:var(--sans);cursor:pointer;}
+
+  #topbar{position:fixed;top:0;left:0;right:0;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none;}
+  #topbar>*{pointer-events:auto;}
+  .brand{font-size:13.5px;font-weight:600;}
+  #topActions{display:flex;gap:6px;}
+  #viewReset,#cubeReset{background:var(--surface);border:1px solid var(--border);color:var(--dim);border-radius:9px;padding:6px 10px;font-size:11.5px;}
+  #cubeReset{color:var(--text);}
+
+  #programModes{position:fixed;top:38px;left:10px;right:10px;display:grid;grid-template-columns:repeat(2,1fr);gap:6px;max-width:520px;margin:0 auto;z-index:4;}
+  #programModes button{background:var(--surface);border:1px solid var(--border);color:var(--dim);border-radius:10px;padding:7px 4px;font-size:12px;font-weight:650;}
+  #programModes button.on{background:#7b8cff;color:white;border-color:transparent;}
+  #modes{position:fixed;top:78px;left:10px;right:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;max-width:520px;margin:0 auto;}
+  #modes button{background:var(--surface);border:1px solid var(--border);color:var(--dim);border-radius:9px;padding:6px 2px;font-size:11px;line-height:1.25;}
+  #modes button small{display:block;font-size:9px;opacity:.75;}
+  #modes button.on{background:var(--accent);color:#06231f;border-color:transparent;font-weight:700;}
+
+  #panel{position:fixed;left:12px;top:170px;background:rgba(26,33,48,.86);backdrop-filter:blur(8px);
+    border:1px solid var(--border);border-radius:12px;padding:9px 12px;min-width:142px;}
+  .stat{display:flex;align-items:baseline;justify-content:space-between;gap:12px;}
+  .stat .k{font-size:11px;color:var(--dim);}
+  .stat .v{font-family:var(--mono);font-size:24px;line-height:1.2;font-weight:600;}
+  .stat.small .v{font-size:15px;}
+  #maxTok{font-size:10px;color:var(--dim);text-align:right;margin-top:1px;}
+
+  #notice{position:fixed;top:118px;left:50%;transform:translateX(-50%);background:rgba(255,107,107,.14);
+    border:1px solid var(--fail);color:#ffb3b3;border-radius:10px;padding:8px 13px;font-size:12px;
+    max-width:84%;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none;z-index:25;}
+  #notice.show{opacity:1;}
+
+  /* 왼쪽 중앙: 설정 시작과 상태 표시 영역 */
+  #strip{position:fixed;left:22px;top:50%;bottom:auto;transform:translateY(-50%);width:min(350px,calc(100vw - 390px));background:rgba(26,33,48,.92);backdrop-filter:blur(8px);
+    border:1px solid var(--border);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;z-index:8;}
+  #stripTitle{font-size:12.5px;color:var(--text);}
+  #movelog{display:none;flex-wrap:wrap;gap:4px 8px;font-family:var(--mono);font-size:14px;letter-spacing:.05em;
+    color:var(--accent);max-height:46px;overflow:auto;}
+  #movelog .empty{color:var(--dim);font-family:var(--sans);letter-spacing:0;font-size:12px;}
+  #stripActions{display:flex;gap:7px;}
+  #stripActions button{flex:1;font-size:12.5px;padding:8px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);color:var(--text);}
+  #stripActions button.primary{background:var(--accent);color:#06231f;border-color:transparent;font-weight:600;}
+  #stripActions button:active{transform:translateY(1px);}
+
+  /* 오른쪽 아래: 면 회전 버튼 — 2열 × 6행. 큐브와 닿지 않도록 폭을 줄이고 카메라 여백을 확보함. */
+  #pad{position:fixed;right:10px;top:50%;bottom:auto;transform:translateY(-50%);width:190px;height:300px;display:grid;grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(6,1fr);gap:8px;z-index:8;padding:10px;background:rgba(26,33,48,.72);border:1px solid var(--border);border-radius:15px;backdrop-filter:blur(8px);}
+  .mv{min-height:0;border:1px solid var(--border);border-radius:10px;padding:7px 0;font-family:var(--mono);font-size:17px;font-weight:700;color:#fff;background:var(--surface2);}
+  .mv:active{transform:translateY(1px);filter:brightness(1.15);}
+  .mv.f-R{background:#d61a1a;} .mv.f-L{background:#ff8c1a;}
+  .mv.f-U{background:#f5f5f0;color:#1a1a1a;} .mv.f-D{background:#ffd233;color:#1a1a1a;}
+  .mv.f-F{background:#19a83c;} .mv.f-B{background:#2b6fd6;}
+  .mv.prime{background:var(--surface2);}
+  .mv.prime.f-R{color:#ff7a7a;border-color:#d61a1a;} .mv.prime.f-L{color:#ffc07a;border-color:#ff8c1a;}
+  .mv.prime.f-U{color:#e8ecf3;border-color:#f5f5f0;} .mv.prime.f-D{color:#ffe58a;border-color:#ffd233;}
+  .mv.prime.f-F{color:#7ce39a;border-color:#19a83c;} .mv.prime.f-B{color:#9dc0ff;border-color:#2b6fd6;}
+
+  #toast{position:fixed;left:50%;top:36%;z-index:30;display:none;transform:translate(-50%,-50%);}
+  #toast.show{display:block;animation:pop .35s cubic-bezier(.2,1.3,.4,1);}
+  @keyframes pop{from{transform:translate(-50%,-50%) scale(.85);opacity:0;}to{transform:translate(-50%,-50%) scale(1);opacity:1;}}
+  #toastCard{background:var(--surface);border:1.5px solid var(--success);border-radius:16px;padding:20px 28px;text-align:center;box-shadow:0 12px 44px rgba(0,0,0,.6);}
+  #toastBig{font-size:21px;font-weight:700;color:var(--success);}
+  #toastSub{margin-top:6px;font-size:12.5px;color:var(--dim);max-width:240px;}
+  #toastBtn{margin-top:14px;background:var(--success);color:#06231f;border:none;border-radius:10px;padding:9px 18px;font-weight:600;font-size:13px;}
+  /* 짧은 화면과 가로 화면에서도 아래 조작부가 겹치지 않도록 조정 */
+  @media (max-height:760px){
+    :root{--pad-height:166px;}
+    #strip{padding:7px 10px;gap:5px;}
+    #stripActions button{padding:7px 5px;font-size:11.5px;}
+    #movelog{max-height:32px;}
+    .mv{font-size:14px;padding:4px 0;}
+  }
+  @media (orientation:landscape) and (max-height:620px){
+    #pad{width:184px;height:282px;right:8px;top:50%;bottom:auto;transform:translateY(-50%);padding:7px;gap:5px;}
+    #strip{left:10px;top:50%;bottom:auto;transform:translateY(-50%);width:min(330px,calc(100vw - 330px));}
+    #programModes{top:34px;}
+    #modes{top:70px;}
+    #panel{top:130px;}
+    #notice{top:104px;}
+  }
+  @media (max-width:760px){
+    #panel{top:142px;}
+    #strip{left:8px;top:50%;bottom:auto;transform:translateY(-50%);width:calc(100vw - 214px);min-width:150px;}
+    #pad{left:auto;right:6px;top:50%;bottom:auto;transform:translateY(-50%);width:186px;height:306px;grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(6,1fr);padding:8px;gap:6px;}
+    .mv{font-size:15px;}
+  }
+  @media (max-width:520px){
+    #panel{top:150px;}
+    #strip{left:6px;top:50%;bottom:auto;transform:translateY(-50%);width:calc(100vw - 174px);padding:8px;}
+    #pad{right:4px;top:50%;bottom:auto;transform:translateY(-50%);width:156px;height:276px;padding:7px;gap:5px;}
+    .mv{font-size:14px;}
+  }
+
+  /* 큰 화면: 참고 프로그램처럼 왼쪽 상단에 제목 표시 */
+  @media (min-width:981px){
+    #topbar{
+      top:0; left:0; right:0; height:72px;
+      padding:18px 24px;
+      justify-content:flex-start;
+      background:#000;
+      z-index:12;
+    }
+    .brand{font-size:28px;font-weight:750;color:#fff;}
+
+    #programModes{
+      top:20px;
+      left:calc(50% - 260px);
+      right:auto;
+      width:520px;
+      max-width:none;
+      margin:0;
+      z-index:13;
+    }
+
+    #pad{
+      right:18px;
+      top:50%;
+      bottom:auto;
+      transform:translateY(-50%);
+      width:270px;
+      height:430px;
+      padding:14px;
+      gap:10px;
+      border-radius:22px;
+    }
+    .mv{font-size:20px;border-radius:12px;padding:9px 0;}
+
+    #topActions{
+      position:fixed;
+      left:50%;
+      bottom:18px;
+      transform:translateX(-50%);
+      display:flex;
+      gap:8px;
+      padding:8px;
+      background:rgba(26,33,48,.86);
+      border:1px solid var(--border);
+      border-radius:12px;
+      z-index:14;
+    }
+    #viewReset,#cubeReset{
+      padding:11px 16px;
+      font-size:14px;
+      border-radius:10px;
+    }
+  }
+
+  /* ===== QR 접속용 모바일 가로 전체화면 ===== */
+  html,body{width:100%;height:100%;min-height:100svh;min-height:100dvh;}
+  body{
+    padding-left:env(safe-area-inset-left);
+    padding-right:env(safe-area-inset-right);
+  }
+
+  #rotateGuide{
+    display:none;position:fixed;inset:0;z-index:200;
+    background:rgba(16,20,28,.98);
+    align-items:center;justify-content:center;
+    text-align:center;padding:28px;color:var(--text);
+  }
+  #rotateGuide .guideCard{max-width:360px;}
+  #rotateGuide .phoneIcon{
+    font-size:54px;line-height:1;margin-bottom:16px;
+    transform:rotate(90deg);
+  }
+  #rotateGuide strong{display:block;font-size:20px;margin-bottom:8px;}
+  #rotateGuide span{
+    display:block;font-size:13px;color:var(--dim);line-height:1.55;
+  }
+
+  @media (orientation:portrait) and (max-width:900px){
+    #rotateGuide{display:flex;}
+  }
+
+  /* 휴대폰 가로: 왼쪽 설정 / 가운데 큐브 / 오른쪽 회전 버튼 */
+  @media (orientation:landscape) and (max-height:620px){
+    #topbar{
+      height:auto;padding:4px 7px;background:transparent;z-index:35;
+    }
+    .brand{font-size:10px;}
+    #topActions{
+      position:fixed;top:4px;right:max(6px,env(safe-area-inset-right));
+      left:auto;bottom:auto;transform:none;
+      display:flex;gap:3px;padding:0;background:transparent;border:0;z-index:45;
+    }
+    #viewReset,#cubeReset{
+      padding:3px 6px;font-size:8.5px;border-radius:7px;
+    }
+
+    #programModes{
+      top:23px;left:max(6px,env(safe-area-inset-left));right:auto;
+      width:min(32vw,245px);max-width:none;margin:0;gap:3px;z-index:32;
+    }
+    #programModes button{
+      padding:4px 2px;font-size:9px;border-radius:7px;
+    }
+
+    #modes{
+      top:51px;left:max(6px,env(safe-area-inset-left));right:auto;
+      width:min(32vw,245px);max-width:none;margin:0;gap:3px;z-index:32;
+    }
+    #modes button{
+      padding:4px 2px;font-size:9px;border-radius:7px;
+    }
+    #modes button small{font-size:7.5px;}
+
+    #panel{
+      left:max(6px,env(safe-area-inset-left));
+      top:91px;width:min(32vw,245px);min-width:0;
+      padding:5px 7px;border-radius:9px;z-index:30;
+    }
+    .stat .k{font-size:8px;}
+    .stat .v{font-size:16px;}
+    .stat.small .v{font-size:11px;}
+    #maxTok{font-size:7.5px;}
+
+    #strip{
+      left:max(6px,env(safe-area-inset-left));
+      top:154px;bottom:6px;transform:none;
+      width:min(32vw,245px);min-width:0;
+      padding:6px;gap:4px;border-radius:9px;
+      overflow:hidden;z-index:30;
+    }
+    #stripTitle{font-size:9px;line-height:1.25;}
+    #movelog{
+      font-size:9px;max-height:none;flex:1 1 auto;overflow:auto;
+    }
+    #movelog .empty{font-size:8px;}
+    #stripActions{gap:4px;}
+    #stripActions button{
+      padding:5px 4px;font-size:8.5px;border-radius:7px;
+    }
+
+    #pad{
+      position:fixed !important;
+      left:auto !important;
+      right:max(6px,env(safe-area-inset-right)) !important;
+      top:48px !important;
+      bottom:6px !important;
+      transform:none !important;
+      width:144px !important;
+      height:auto !important;
+      max-height:none !important;
+      grid-template-columns:repeat(2,1fr) !important;
+      grid-template-rows:repeat(6,1fr) !important;
+      padding:6px !important;
+      gap:4px !important;
+      border-radius:11px !important;
+      z-index:40 !important;
+    }
+    .mv{
+      min-height:0;font-size:11.5px;padding:2px 0;border-radius:7px;
+    }
+
+    #notice{
+      top:47px;left:66%;width:auto;
+      max-width:calc(34vw - 155px);
+      font-size:9px;padding:5px 8px;
+    }
+
+    #toast{top:50%;}
+    #toastCard{padding:14px 18px;border-radius:12px;}
+    #toastBig{font-size:17px;}
+    #toastSub{font-size:10px;max-width:220px;}
+    #toastBtn{margin-top:10px;padding:7px 14px;font-size:11px;}
+  }
+
+  @media (orientation:landscape) and (max-height:430px){
+    #programModes{width:min(31vw,225px);}
+    #modes{width:min(31vw,225px);}
+    #panel{width:min(31vw,225px);top:87px;}
+    #strip{width:min(31vw,225px);top:146px;}
+    #pad{
+      width:136px !important;
+      top:43px !important;
+      bottom:5px !important;
+      padding:5px !important;
+      gap:3px !important;
+    }
+    .mv{font-size:10.5px;}
+  }
+
+</style>
+</head>
+<body>
+
+<div id="rotateGuide" aria-live="polite">
+  <div class="guideCard">
+    <div class="phoneIcon">📱</div>
+    <strong>휴대폰을 가로로 돌려 주세요</strong>
+    <span>단계 설정 프로그램은 가로 화면에서 큐브와 설정 버튼을 편하게 사용할 수 있도록 구성되어 있습니다.</span>
+  </div>
+</div>
+
+
+<canvas id="scene" aria-label="3D 루빅스 큐브. 배경을 드래그하면 큐브 전체를 임의의 축으로 회전합니다. 아래 12개 버튼으로 면을 회전합니다."></canvas>
+
+<div id="topbar">
+  <div class="brand" id="brand">비밀키 생성 프로그램</div>
+  <div id="topActions">
+    <button id="cubeReset">큐브 초기화</button>
+    <button id="viewReset">시점 초기화</button>
+  </div>
+</div>
+
+<div id="programModes" role="tablist" aria-label="암호 모드 선택">
+  <button id="pm1" class="on" role="tab">모드 1 · 경로 암호</button>
+  <button id="pm2" role="tab">모드 2 · 상태 암호</button>
+</div>
+
+<div id="modes" role="tablist" aria-label="난이도 선택">
+  <button id="mb1" role="tab">하<small>5수 이하 · 1~2종</small></button>
+  <button id="mb2" role="tab">중<small>6~20수 · 3~5종</small></button>
+  <button id="mb3" role="tab">상<small>21수 이상 · 6종</small></button>
+</div>
+
+<div id="panel">
+  <div class="stat"><span class="k">위수(반복 횟수)</span><span class="v" id="ord">—</span></div>
+  <div class="stat small" id="kindsRow"><span class="k">회전 면 종류 (/6)</span><span class="v" id="kinds">—</span></div>
+  <div class="stat small" id="maxRow"><span class="k">+1수 최대 위수</span><span class="v" id="maxord">—</span></div>
+  <div id="maxTok"></div>
+  <div class="stat small" id="cntRow"><span class="k">조작 수</span><span class="v" id="cnt">—</span></div>
+</div>
+
+<div id="notice"></div>
+
+<div id="strip">
+  <div id="stripTitle"></div>
+  <div id="movelog"></div>
+  <div id="stripActions"></div>
+</div>
+
+<div id="pad"></div>
+
+<div id="toast" role="alertdialog" aria-live="assertive">
+  <div id="toastCard">
+    <div id="toastBig">통과했습니다!</div>
+    <div id="toastSub"></div>
+    <button id="toastBtn">다시 도전</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const spacing = 1.06;
+const COLORS = { U:0xf5f5f0, D:0xffd233, F:0x19a83c, B:0x2b6fd6, R:0xd61a1a, L:0xff8c1a };
+const NORMAL_COLOR = { "1,0,0":"R","-1,0,0":"L","0,1,0":"U","0,-1,0":"D","0,0,1":"F","0,0,-1":"B" };
+
+// ---------- three.js ----------
+const canvas = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setClearColor(0x10141c, 1);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+const viewTarget = new THREE.Vector3(0, 0.45, 0);
+let camDist = 11.2;
+function placeCamera(){
+  // 큐브는 화면의 가로 중앙을 유지한다.
+  // 아래 조작 영역과 겹치지 않도록 세로 위치만 약간 위로 보정한다.
+  const shortScreen = window.innerHeight < 700;
+  const w = window.innerWidth;
+  viewTarget.x = 0.35;
+  viewTarget.y = shortScreen ? 0.75 : 0.45;
+  // 오른쪽의 2×6 버튼 영역과 큐브 사이에 항상 여유 공간을 둔다.
+  // 화면이 좁을수록 카메라를 뒤로 보내 큐브를 조금 작게 표시한다.
+  if (w <= 520) camDist = shortScreen ? 19.2 : 18.2;
+  else if (w <= 760) camDist = shortScreen ? 17.6 : 16.8;
+  else if (w <= 980) camDist = shortScreen ? 15.2 : 14.4;
+  else camDist = shortScreen ? 12.4 : 11.8;
+  camera.position.set(0, viewTarget.y, camDist);
+  camera.lookAt(viewTarget);
+  camera.updateMatrixWorld(true);
+}
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+const d1 = new THREE.DirectionalLight(0xffffff, 0.5); d1.position.set(6,9,7); scene.add(d1);
+const d2 = new THREE.DirectionalLight(0xffffff, 0.26); d2.position.set(-6,-4,-6); scene.add(d2);
+function resize(){
+  const w=window.innerWidth, h=window.innerHeight;
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); placeCamera();
+}
+window.addEventListener("resize", resize);
+
+// ---------- build ----------
+const cubies=[], stickers=[];
+const AXES=[new THREE.Vector3(1,0,0), new THREE.Vector3(0,1,0), new THREE.Vector3(0,0,1)];
+let homeId=0;
+const cubeRoot=new THREE.Group(); scene.add(cubeRoot);
+for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+  if(x===0&&y===0&&z===0) continue;
+  const g=new THREE.Group(); g.position.set(x*spacing,y*spacing,z*spacing);
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial({color:0x0b0e14})));
+  [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach(d=>{
+    const coord=d[0]?x:(d[1]?y:z), sign=d[0]||d[1]||d[2];
+    if(coord!==sign) return;
+    const face=NORMAL_COLOR[d.join(",")];
+    const st=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.9), new THREE.MeshBasicMaterial({color:COLORS[face]}));
+    const n=new THREE.Vector3(d[0],d[1],d[2]);
+    st.position.copy(n).multiplyScalar(0.501);
+    st.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), n);
+    st.userData={home:homeId, localN:[d[0],d[1],d[2]], face:face};
+    g.add(st); stickers.push(st); homeId++;
+  });
+  cubies.push(g); cubeRoot.add(g);
+}
+const NSTK=stickers.length;
+const slotIndex={};
+stickers.forEach(st=>{
+  const p=st.parent.position;
+  slotIndex[[Math.round(p.x/spacing),Math.round(p.y/spacing),Math.round(p.z/spacing)].join(",")
+    +"|"+st.userData.localN.join(",")] = st.userData.home;
+});
+
+// default 3/4 view (whole-cube orientation lives on cubeRoot)
+const HOME_Q = new THREE.Quaternion()
+  .setFromAxisAngle(new THREE.Vector3(1,0,0), 0.42)
+  .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -0.62));
+function resetView(){ cubeRoot.quaternion.copy(HOME_Q); cubeRoot.updateMatrixWorld(true); }
+
+// ---------- logical state (LOCAL frame: whole-cube rotation must not change it) ----------
+function roundAxisVec(v){
+  const ax=Math.abs(v.x),ay=Math.abs(v.y),az=Math.abs(v.z);
+  if(ax>=ay&&ax>=az) return [Math.sign(v.x),0,0];
+  if(ay>=az) return [0,Math.sign(v.y),0];
+  return [0,0,Math.sign(v.z)];
+}
+function readState(){
+  const perm=new Array(NSTK), col=new Array(NSTK);
+  for(const st of stickers){
+    const c=st.parent, p=c.position;
+    const pos=[Math.round(p.x/spacing),Math.round(p.y/spacing),Math.round(p.z/spacing)];
+    const ln=st.userData.localN;
+    const nl=new THREE.Vector3(ln[0],ln[1],ln[2]).applyQuaternion(c.quaternion);
+    const nr=roundAxisVec(nl);
+    const cur=slotIndex[pos.join(",")+"|"+nr.join(",")];
+    perm[st.userData.home]=cur; col[cur]=st.userData.face;
+  }
+  return { fp:col.join(""), perm };
+}
+function gcd(a,b){ while(b){ [a,b]=[b,a%b]; } return a; }
+function orderOf(perm){
+  const seen=new Array(perm.length).fill(false); let L=1;
+  for(let i=0;i<perm.length;i++){
+    if(!seen[i]){ let len=0,j=i; while(!seen[j]){ seen[j]=true; j=perm[j]; len++; } L=L/gcd(L,len)*len; }
+  }
+  return L;
+}
+
+// ---------- turning ----------
+const TOK={ "x,1,-1":"R","x,1,1":"R'","x,-1,1":"L","x,-1,-1":"L'",
+            "y,1,-1":"U","y,1,1":"U'","y,-1,1":"D","y,-1,-1":"D'",
+            "z,1,-1":"F","z,1,1":"F'","z,-1,1":"B","z,-1,-1":"B'" };
+const TOKINV={}; Object.keys(TOK).forEach(k=>{ const p=k.split(","); TOKINV[TOK[k]]=[p[0],parseInt(p[1]),parseInt(p[2])]; });
+const PAD_ORDER=["R","R'","U","U'","F","F'","L","L'","D","D'","B","B'"];
+const axisIndex={x:0,y:1,z:2};
+let animating=false;
+
+function snapCubie(c){
+  c.position.set(Math.round(c.position.x/spacing)*spacing,
+                 Math.round(c.position.y/spacing)*spacing,
+                 Math.round(c.position.z/spacing)*spacing);
+  const r=v=>{const a=roundAxisVec(v);return new THREE.Vector3(a[0],a[1],a[2]);};
+  const ex=new THREE.Vector3(1,0,0).applyQuaternion(c.quaternion);
+  const ey=new THREE.Vector3(0,1,0).applyQuaternion(c.quaternion);
+  const ez=new THREE.Vector3(0,0,1).applyQuaternion(c.quaternion);
+  c.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r(ex),r(ey),r(ez)));
+}
+function layerMembers(ai, layer){
+  return cubies.filter(c=>Math.round([c.position.x,c.position.y,c.position.z][ai]/spacing)===layer);
+}
+function turnInstant(axisChar, layer, sign){
+  const ai=axisIndex[axisChar];
+  const axis=new THREE.Vector3(ai===0?1:0, ai===1?1:0, ai===2?1:0);
+  cubeRoot.updateMatrixWorld(true);
+  const pivot=new THREE.Group(); cubeRoot.add(pivot);
+  const members=layerMembers(ai,layer);
+  members.forEach(c=>pivot.attach(c));
+  pivot.setRotationFromAxisAngle(axis, sign*Math.PI/2);
+  pivot.updateMatrixWorld(true);
+  members.forEach(c=>{ cubeRoot.attach(c); snapCubie(c); });
+  cubeRoot.remove(pivot); cubeRoot.updateMatrixWorld(true);
+}
+function doTurn(axisChar, layer, sign, cb){
+  if(animating) return;
+  animating=true;
+  const ai=axisIndex[axisChar];
+  const axis=new THREE.Vector3(ai===0?1:0, ai===1?1:0, ai===2?1:0);
+  cubeRoot.updateMatrixWorld(true);
+  const pivot=new THREE.Group(); cubeRoot.add(pivot);
+  const members=layerMembers(ai,layer);
+  members.forEach(c=>pivot.attach(c));
+  const ang=sign*Math.PI/2, dur=REDUCED?0:115, t0=performance.now();
+  function frame(now){
+    const k=dur?Math.min(1,(now-t0)/dur):1;
+    pivot.setRotationFromAxisAngle(axis, ang*(1-Math.pow(1-k,3)));
+    if(k<1) requestAnimationFrame(frame);
+    else{
+      members.forEach(c=>{ cubeRoot.attach(c); snapCubie(c); });
+      cubeRoot.remove(pivot); animating=false;
+      if(cb) cb(TOK[[axisChar,layer,sign].join(",")] || null);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+function applyToken(tok){
+  if(animating) return;
+  const m=TOKINV[tok];
+  doTurn(m[0], m[1], m[2], t=>onTurnDone(t));
+}
+function snapshot(){ return cubies.map(c=>({p:c.position.clone(), q:c.quaternion.clone()})); }
+function restoreSnap(s){ cubies.forEach((c,i)=>{ c.position.copy(s[i].p); c.quaternion.copy(s[i].q); }); cubeRoot.updateMatrixWorld(true); }
+function maxOrderAfterOneMove(){
+  const s0=snapshot(); let best={ord:-1, tok:null};
+  for(const t of PAD_ORDER){
+    restoreSnap(s0);
+    const m=TOKINV[t]; turnInstant(m[0],m[1],m[2]);
+    const o=orderOf(readState().perm);
+    if(o>best.ord) best={ord:o, tok:t};
+  }
+  restoreSnap(s0);
+  return best;
+}
+
+// ---------- trackball (whole-cube free rotation, any axis through center) ----------
+const ray=new THREE.Raycaster();
+let pointerDown=false, dragKind=null, start={x:0,y:0}, pending=null, last={x:0,y:0};
+const THRESH=14;
+function ndc(e){ return {x:(e.clientX/window.innerWidth)*2-1, y:-(e.clientY/window.innerHeight)*2+1}; }
+function toScreen(w){ const p=w.clone().project(camera); return {x:(p.x*0.5+0.5)*window.innerWidth, y:(-p.y*0.5+0.5)*window.innerHeight}; }
+function localToScreen(v){ cubeRoot.updateMatrixWorld(true); return toScreen(cubeRoot.localToWorld(v.clone())); }
+
+canvas.addEventListener("pointerdown", e=>{
+  if(animating) return;
+  canvas.setPointerCapture(e.pointerId);
+  pointerDown=true; start={x:e.clientX,y:e.clientY}; last={x:e.clientX,y:e.clientY};
+  ray.setFromCamera(ndc(e), camera);
+  const hit=ray.intersectObjects(stickers,false)[0];
+  if(hit){
+    const c=hit.object.parent, ln=hit.object.userData.localN;
+    const nl=new THREE.Vector3(ln[0],ln[1],ln[2]).applyQuaternion(c.quaternion);
+    const nr=roundAxisVec(nl);
+    dragKind='turn';
+    pending={ n:new THREE.Vector3(nr[0],nr[1],nr[2]), pos:c.position.clone() };
+  } else dragKind='spin';
+});
+canvas.addEventListener("pointermove", e=>{
+  if(!pointerDown||animating) return;
+  const dx=e.clientX-last.x, dy=e.clientY-last.y;
+  if(dragKind==='spin'){
+    last={x:e.clientX,y:e.clientY};
+    if(!dx&&!dy) return;
+    const camRight=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0);
+    const camUp=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
+    const axis=new THREE.Vector3().addScaledVector(camUp,dx).addScaledVector(camRight,dy);
+    if(axis.lengthSq()<1e-9) return;
+    axis.normalize();
+    const q=new THREE.Quaternion().setFromAxisAngle(axis, Math.hypot(dx,dy)*0.0075);
+    cubeRoot.quaternion.premultiply(q);
+    cubeRoot.updateMatrixWorld(true);
+  } else if(dragKind==='turn' && pending){
+    const tx=e.clientX-start.x, ty=e.clientY-start.y;
+    if(Math.hypot(tx,ty)<THRESH) return;
+    decideTurn(pending, tx, ty); pending=null; dragKind=null;
+  }
+});
+function endPointer(){ pointerDown=false; pending=null; dragKind=null; }
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
+
+function decideTurn(pend, dx, dy){
+  const n=pend.n;
+  const nAxis=Math.abs(n.x)>0.5?0:(Math.abs(n.y)>0.5?1:2);
+  const drag={x:dx,y:dy}; let best=null;
+  for(let a=0;a<3;a++){
+    if(a===nAxis) continue;
+    const ta=AXES[a];
+    const s0=localToScreen(pend.pos), s1=localToScreen(pend.pos.clone().add(ta));
+    let sd={x:s1.x-s0.x, y:s1.y-s0.y};
+    const len=Math.hypot(sd.x,sd.y)||1; sd={x:sd.x/len, y:sd.y/len};
+    const dot=drag.x*sd.x+drag.y*sd.y;
+    if(!best||Math.abs(dot)>Math.abs(best.dot)) best={a,dot,ta};
+  }
+  const t=best.ta.clone().multiplyScalar(Math.sign(best.dot));
+  const rAxisIdx=[0,1,2].find(a=>a!==nAxis&&a!==best.a);
+  const s=Math.sign(new THREE.Vector3().crossVectors(AXES[rAxisIdx], n).dot(t));
+  const layer=Math.round(pend.pos.getComponent(rAxisIdx)/spacing);
+  if(layer===0){ notice("가운데 층 회전은 사용할 수 없어요. 12가지 회전(R L U D F B와 그 역)으로만 움직여 주세요."); return; }
+  doTurn(["x","y","z"][rAxisIdx], layer, s, tk=>onTurnDone(tk));
+}
+
+// ---------- modes ----------
+let programMode=1;
+function makeModes(){
+  const isPath=programMode===1;
+  const modeName=isPath?"모드 1":"모드 2";
+  const rule=isPath?"path":"state";
+  const playText=isPath
+    ? "저장한 회전 순서를 정확히 재현하세요"
+    : "경로가 달라도 같은 최종 상태면 성공합니다";
+  return {
+    1:{ level:"하", rule, showKinds:true, showMax:false, limit:0, minLen:1, maxLen:5, minKinds:1, maxKinds:2,
+        idle:modeName+" · 하 · 시퀀스 길이 5수 이하 · 회전 종류 1~2개",
+        setup:"하 설정 · 1~5수, 회전 종류 1~2개로 만드세요",
+        play:modeName+" 도전 · "+playText },
+    2:{ level:"중", rule, showKinds:true, showMax:false, limit:0, minLen:6, maxLen:20, minKinds:3, maxKinds:5,
+        idle:modeName+" · 중 · 시퀀스 길이 6~20수 · 회전 종류 3~5개",
+        setup:"중 설정 · 6~20수, 회전 종류 3~5개로 만드세요",
+        play:modeName+" 도전 · "+playText },
+    3:{ level:"상", rule, showKinds:true, showMax:false, limit:0, minLen:21, maxLen:null, minKinds:6, maxKinds:6,
+        idle:modeName+" · 상 · 시퀀스 길이 21수 이상 · 회전 종류 6개",
+        setup:"상 설정 · 21수 이상, 회전 종류 6개로 만드세요",
+        play:modeName+" 도전 · "+playText }
+  };
+}
+let MODES=makeModes();
+const MAX_RETRY=5;
+let retryUsed=0;
+let mode=1, phase="idle";
+let setupMoves=[], setupStack=[], userMoves=[];
+let target={order:null, kinds:null, seq:null, setupSeq:null, fp:null, maxOrd:null, maxTok:null};
+const el=id=>document.getElementById(id);
+
+let noticeTimer=null;
+function notice(msg){
+  const n=el("notice"); n.textContent=msg; n.classList.add("show");
+  clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>n.classList.remove("show"), 2600);
+}
+function onTurnDone(token){
+  if(!token){ notice("가운데 층 회전은 사용할 수 없어요. 12가지 회전으로만 움직여 주세요."); return; }
+  if(phase==="setup"){ setupMoves.push(token); renderStrip(); }
+  else if(phase==="challenge"){ userMoves.push(token); renderStrip(); updateCount(); checkResult(); }
+}
+function statsBlank(){
+  el("ord").textContent="—"; el("kinds").textContent="—";
+  el("maxord").textContent="—"; el("maxTok").textContent=""; el("cnt").textContent="—";
+}
+function statsHidden(){
+  el("ord").textContent="?"; el("kinds").textContent="?";
+  el("maxord").textContent="?"; el("maxTok").textContent="통과하면 공개";
+  const cfg=MODES[mode];
+  el("cnt").textContent = cfg.limit ? (userMoves.length+" / "+cfg.limit) : "?";
+}
+function updateCount(){
+  const cfg=MODES[mode];
+  if(cfg.limit) el("cnt").textContent = userMoves.length+" / "+cfg.limit;
+}
+function statsReveal(){
+  const cfg=MODES[mode];
+  el("ord").textContent = target.order!=null?target.order:"—";
+  el("kinds").textContent = (cfg.showKinds&&target.kinds!=null)?target.kinds:"—";
+  if(cfg.showMax){
+    el("maxord").textContent = target.maxOrd!=null?target.maxOrd:"—";
+    el("maxTok").textContent = target.maxTok?(target.maxTok.replace("'","′")+" 를 추가할 때"):"";
+  }
+  if(cfg.limit) el("cnt").textContent = userMoves.length+" / "+cfg.limit;
+}
+function checkResult(){
+  const cfg=MODES[mode];
+  const ok = cfg.rule==="state"
+    ? readState().fp===target.fp
+    : (target.seq && userMoves.length===target.seq.length && userMoves.every((m,i)=>m===target.seq[i]));
+  if(ok){ finish(true); return; }
+  if(cfg.limit && userMoves.length>=cfg.limit) finish(false,"limit");
+}
+function finish(ok, reason){
+  phase="done";
+  el("toastCard").style.borderColor = ok?"var(--success)":"var(--fail)";
+  el("toastBig").style.color = ok?"var(--success)":"var(--fail)";
+  el("toastBtn").style.background = ok?"var(--success)":"var(--fail)";
+  el("toastBig").textContent = ok?"통과했습니다!":"통과하지 못했습니다";
+  let successMsg="";
+  if(ok){
+    if(MODES[mode].rule==="path"){
+      successMsg="설정한 회전 순서를 정확히 재현했습니다.";
+    } else {
+      const samePath = target.setupSeq && userMoves.length===target.setupSeq.length
+        && userMoves.every((m,i)=>m===target.setupSeq[i]);
+      successMsg = samePath
+        ? "목표 상태에 도달했습니다. 저장 경로와 같은 경로를 사용했습니다."
+        : "목표 상태에 도달했습니다. 서로 다른 경로로 같은 상태를 만들어 시퀀스 충돌을 확인했습니다.";
+      if(MODES[mode].limit) successMsg += " 사용한 수: "+userMoves.length+" / "+MODES[mode].limit;
+    }
+  }
+  el("toastSub").textContent = ok
+    ? successMsg
+    : (reason==="retry"
+        ? "'처음부터'는 "+MAX_RETRY+"번까지만 쓸 수 있어요."
+        : MODES[mode].limit+"수를 모두 사용했지만 목표 상태에 도달하지 못했습니다.");
+  el("toastBtn").textContent = ok?"다시 도전":"다시하기";
+  if(ok) statsReveal();
+  el("toast").classList.add("show");
+}
+function resetCube(){
+  let i=0;
+  for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+    if(x===0&&y===0&&z===0) continue;
+    const c=cubies[i++]; c.position.set(x*spacing,y*spacing,z*spacing); c.quaternion.identity();
+  }
+  cubeRoot.updateMatrixWorld(true);
+}
+function movelogHTML(list){
+  if(!list.length) return '<span class="empty">아직 회전 없음 — 아래 버튼을 눌러 보세요.</span>';
+  return list.map(m=>"<span>"+m.replace("'","′")+"</span>").join("");
+}
+function addBtn(p,label,cls,fn){ const b=document.createElement("button"); b.textContent=label; if(cls)b.className=cls; b.onclick=fn; p.appendChild(b); }
+function renderStrip(){
+  const cfg=MODES[mode], acts=el("stripActions"), log=el("movelog");
+  acts.innerHTML="";
+  if(phase==="setup"){
+    const rangeText = cfg.maxLen==null ? cfg.minLen+"수 이상" : (cfg.minLen===1 ? cfg.maxLen+"수 이하" : cfg.minLen+"~"+cfg.maxLen+"수");
+    const currentKinds = new Set(setupMoves.map(m=>m[0])).size;
+    const kindsText = cfg.minKinds===cfg.maxKinds ? cfg.minKinds+"종" : cfg.minKinds+"~"+cfg.maxKinds+"종";
+    el("stripTitle").textContent=cfg.setup+" · 현재 "+setupMoves.length+"수, "+currentKinds+"종 / "+rangeText+", "+kindsText;
+    log.style.display="flex"; log.innerHTML=movelogHTML(setupMoves);
+    addBtn(acts,"되돌리기",null,undoSetup);
+    addBtn(acts,"저장하고 시작","primary",saveTarget);
+    addBtn(acts,"취소",null,cancelSetup);
+  } else if(phase==="challenge"||phase==="done"){
+    el("stripTitle").textContent=cfg.play;
+    log.style.display = cfg.rule==="path" ? "flex":"none";
+    log.innerHTML=movelogHTML(userMoves);
+    addBtn(acts,"처음부터 ("+retryUsed+"/"+MAX_RETRY+")",null,pressReset);
+    addBtn(acts,"새 설정","primary",startSetup);
+  } else {
+    el("stripTitle").textContent=cfg.idle;
+    log.style.display="none";
+    addBtn(acts,"설정 시작","primary",startSetup);
+  }
+}
+function startSetup(){
+  phase="setup"; setupMoves=[]; setupStack=[]; retryUsed=0; resetCube();
+  statsBlank();
+  el("toast").classList.remove("show"); renderStrip();
+}
+function undoSetup(){
+  if(animating||!setupMoves.length) return;
+  const t=setupMoves.pop();
+  const m=TOKINV[t];
+  doTurn(m[0], m[1], -m[2], ()=>renderStrip());
+}
+function saveTarget(){
+  if(animating) return;
+  const cfg=MODES[mode];
+  const len=setupMoves.length;
+  if(len<cfg.minLen){
+    notice(cfg.level+" 난이도는 시퀀스를 "+cfg.minLen+"수 이상 만들어야 해요. 현재 "+len+"수입니다.");
+    return;
+  }
+  if(cfg.maxLen!=null && len>cfg.maxLen){
+    notice(cfg.level+" 난이도는 시퀀스를 "+cfg.maxLen+"수 이하로 만들어야 해요. 현재 "+len+"수입니다.");
+    return;
+  }
+  const kinds = new Set(setupMoves.map(m=>m[0])).size;
+  if(kinds<cfg.minKinds){
+    notice(cfg.level+" 난이도는 회전 종류를 "+cfg.minKinds+"개 이상 사용해야 해요. 현재 "+kinds+"개입니다.");
+    return;
+  }
+  if(kinds>cfg.maxKinds){
+    notice(cfg.level+" 난이도는 회전 종류를 "+cfg.maxKinds+"개 이하로 사용해야 해요. 현재 "+kinds+"개입니다.");
+    return;
+  }
+  const st=readState();
+  target.fp=st.fp; target.order=orderOf(st.perm);
+  target.kinds = kinds;   // R과 R′는 같은 면 종류로 계산
+  target.seq = MODES[mode].rule==="path" ? setupMoves.slice() : null;
+  target.setupSeq = setupMoves.slice();
+  if(MODES[mode].showMax){
+    const b=maxOrderAfterOneMove();
+    target.maxOrd=b.ord; target.maxTok=b.tok;
+  }
+  phase="challenge"; userMoves=[]; retryUsed=0; resetCube();
+  statsHidden();
+  el("toast").classList.remove("show"); renderStrip();
+}
+function pressReset(){
+  if(animating) return;
+  if(retryUsed>=MAX_RETRY){ finish(false,"retry"); return; }
+  retryUsed++;
+  phase="challenge"; userMoves=[]; resetCube();
+  statsHidden(); el("toast").classList.remove("show"); renderStrip();
+}
+function fullRestart(){
+  retryUsed=0; userMoves=[]; resetCube();
+  phase = target.fp?"challenge":"idle";
+  el("toast").classList.remove("show");
+  if(phase==="challenge") statsHidden(); else statsBlank();
+  renderStrip();
+}
+function cancelSetup(){ fullRestart(); }
+
+function resetAllCubeData(){
+  if(animating) return;
+  resetCube();
+  retryUsed=0;
+  setupMoves=[]; setupStack=[]; userMoves=[];
+  target={order:null,kinds:null,seq:null,setupSeq:null,fp:null,maxOrd:null,maxTok:null};
+  el("toast").classList.remove("show");
+  phase="idle";
+  statsBlank();
+  renderStrip();
+  notice("큐브와 현재 설정을 모두 초기화했습니다.");
+}
+
+el("toastBtn").onclick=fullRestart;
+el("cubeReset").onclick=resetAllCubeData;
+el("viewReset").onclick=resetView;
+
+function setMode(m){
+  mode=m;
+  [1,2,3].forEach(i=>el("mb"+i).classList.toggle("on", i===m));
+  const cfg=MODES[m];
+  el("kindsRow").style.display = cfg.showKinds?"flex":"none";
+  el("maxRow").style.display   = cfg.showMax?"flex":"none";
+  el("maxTok").style.display   = cfg.showMax?"block":"none";
+  el("cntRow").style.display   = cfg.limit?"flex":"none";
+  target={order:null,kinds:null,seq:null,setupSeq:null,fp:null,maxOrd:null,maxTok:null};
+  phase="idle"; userMoves=[]; setupMoves=[]; setupStack=[]; retryUsed=0; resetCube();
+  statsBlank();
+  el("toast").classList.remove("show"); renderStrip();
+}
+[1,2,3].forEach(i=>{ el("mb"+i).onclick=()=>setMode(i); });
+
+function setProgramMode(nextMode){
+  programMode=nextMode;
+  MODES=makeModes();
+  [1,2].forEach(i=>el("pm"+i).classList.toggle("on", nextMode===i));
+  el("modes").style.display = "grid";
+  el("brand").textContent = "비밀키 생성 프로그램";
+  el("kindsRow").querySelector(".k").textContent="회전 면 종류 (/6)";
+  el("cntRow").querySelector(".k").textContent="조작 수";
+  setMode(mode);
+}
+el("pm1").onclick=()=>setProgramMode(1);
+el("pm2").onclick=()=>setProgramMode(2);
+
+// ---------- move pad ----------
+const pad=el("pad");
+PAD_ORDER.forEach(tok=>{
+  const b=document.createElement("button");
+  b.className="mv f-"+tok[0]+(tok.includes("'")?" prime":"");
+  b.textContent=tok.replace("'","′");
+  b.setAttribute("aria-label","회전 "+tok);
+  b.onclick=()=>applyToken(tok);
+  pad.appendChild(b);
+});
+
+// ---------- run ----------
+resize(); resetView(); setProgramMode(1);
+(function loop(){ renderer.render(scene,camera); requestAnimationFrame(loop); })();
+})();
+</script>
+</body>
+</html>
